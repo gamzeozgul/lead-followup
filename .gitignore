@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+secret.txt
+secrets/
+test/_state.json
+test/_gmail-cred-backup.json
+test/_tunnel.err
+test/_tunnel.out
+test/_tunnel.url
+test/_*.js
+tools/cloudflared.exe
+tools/*.exe
+PROJECT_SCOPE.md
+notes/

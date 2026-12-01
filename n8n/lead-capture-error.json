@@ -1,0 +1,183 @@
+{
+  "name": "Lead Capture Error",
+  "versionId": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a1",
+  "nodes": [
+    {
+      "id": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a2",
+      "name": "On error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a3",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "owner-telegram-chat-id",
+              "name": "ownerTelegramChatId",
+              "value": "PASTE_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a4",
+      "name": "Read the failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const item = $json;\n\nfunction oneLine(value, max) {\n  const text = String(value === undefined || value === null ? '' : value)\n    .replace(/bearer\\s+\\S+/gi, '[hidden]')\n    .replace(/\\bAIza[0-9A-Za-z_-]{10,}/g, '[hidden]')\n    .replace(/\\b[A-Za-z0-9_-]{24,}\\b/g, '[hidden]')\n    .replace(/\\s+/g, ' ')\n    .trim();\n  if (text.length <= max) return text;\n  return text.slice(0, max - 3).trimEnd() + '...';\n}\n\nconst chat = String(item.ownerTelegramChatId === undefined || item.ownerTelegramChatId === null ? '' : item.ownerTelegramChatId).trim();\nconst execution = item.execution || {};\nconst trigger = item.trigger || {};\nconst error = execution.error || trigger.error || {};\nconst message = String(error.message || 'The run failed.').replace(/\\s*\\[line \\d+, for item \\d+\\]\\s*$/i, '');\nconst crashed = error.name === 'WorkflowCrashedError';\nconst workflowName = oneLine(item.workflow && item.workflow.name, 80) || 'Workflow';\nconst nodeName = oneLine(execution.lastNodeExecuted || (trigger.error ? 'Trigger' : 'Unknown node'), 80);\nconst errorText = oneLine(message, 300);\n\nreturn {\n  json: {\n    ask: Boolean(chat) && chat !== 'PASTE_TELEGRAM_CHAT_ID' && !crashed,\n    text: workflowName + '\\nNode: ' + nodeName + '\\n' + errorText,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a5",
+      "name": "Alert?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "alert",
+              "leftValue": "={{ $json.ask }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a6",
+      "name": "Tell the developer",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        200
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Config').first().json.ownerTelegramChatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "8d3b1f20-6c42-4e19-a07b-3f9d2c15e8a7",
+      "name": "Note on the alert",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        240,
+        520
+      ],
+      "parameters": {
+        "width": 460,
+        "height": 220,
+        "content": "This workflow only runs when Lead Capture & AI Follow-up fails hard enough for n8n to call its error workflow.\n\nRead the failure builds one short Telegram line: workflow name, last node, and a cleaned error. Tokens and long junk are stripped. While the chat id is PASTE_TELEGRAM_CHAT_ID, nothing is sent.\n\nA WorkflowCrashedError (n8n stopped mid-run, often a restart) is composed but not sent. Real send failures still raise from Report the failure and alert here.\n\nConnect the same Telegram bot on Tell the developer. Replace PASTE_TELEGRAM_CHAT_ID before you rely on the alert."
+      }
+    }
+  ],
+  "connections": {
+    "On error": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read the failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the failure": {
+      "main": [
+        [
+          {
+            "node": "Alert?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert?": {
+      "main": [
+        [
+          {
+            "node": "Tell the developer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "any"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

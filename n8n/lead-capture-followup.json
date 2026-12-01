@@ -1,0 +1,1824 @@
+{
+  "name": "Lead Capture & AI Follow-up",
+  "versionId": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7c0",
+  "nodes": [
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a2",
+      "name": "Demo form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        160
+      ],
+      "webhookId": "lead-demo",
+      "parameters": {
+        "path": "lead-demo",
+        "formTitle": "Contact Northwind Studio",
+        "formDescription": "We use this only to reply to your message. We do not add you to a list or send advertising. To ask us to delete your data, write to privacy@northwind.example.",
+        "responseMode": "responseNode",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "fieldType": "text",
+              "placeholder": "Your name",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "placeholder": "you@example.com",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Phone",
+              "fieldType": "text",
+              "placeholder": "Optional",
+              "requiredField": false
+            },
+            {
+              "fieldLabel": "Message",
+              "fieldType": "textarea",
+              "placeholder": "How can we help?",
+              "requiredField": true
+            },
+            {
+              "fieldName": "company_website",
+              "fieldType": "hiddenField",
+              "fieldValue": ""
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Send",
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a5",
+      "name": "Website form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        420
+      ],
+      "webhookId": "lead",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a6",
+      "name": "Check input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        280
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "function text(value) {\n  return typeof value === 'string' ? value.trim() : '';\n}\n\nfunction field(raw, key) {\n  if (Object.prototype.hasOwnProperty.call(raw, key)) return raw[key];\n  const found = Object.keys(raw).find((name) => name.toLowerCase() === key);\n  return found === undefined ? undefined : raw[found];\n}\n\nfunction emailOk(email) {\n  if (email.length > 254 || email.includes('..')) return false;\n  if (email.startsWith('.') || email.includes('.@') || email.includes('@.')) return false;\n  return /^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$/.test(email);\n}\n\nconst sourceItem = $json;\nif (typeof sourceItem.body === 'string' || Array.isArray(sourceItem.body)) {\n  return { json: { ok: false, error: 'Send JSON with name, email, and message.' } };\n}\n\nconst raw =\n  sourceItem.body && typeof sourceItem.body === 'object' && !Array.isArray(sourceItem.body)\n    ? sourceItem.body\n    : sourceItem;\n\nif (!raw || typeof raw !== 'object' || Array.isArray(raw)) {\n  return { json: { ok: false, error: 'Send JSON with name, email, and message.' } };\n}\n\nconst trap = field(raw, 'company_website');\nconst trapFilled =\n  typeof trap === 'string' ? trap.trim() !== '' : trap !== undefined && trap !== null && trap !== '';\nif (trapFilled) {\n  return { json: { ok: false, error: 'This submission was rejected.' } };\n}\n\nconst name = text(field(raw, 'name')).replace(/\\s+/g, ' ');\nconst email = text(field(raw, 'email')).toLowerCase();\nconst message = text(field(raw, 'message'));\nconst phone = text(field(raw, 'phone'));\nlet source = text(field(raw, 'source'));\nif (!source && sourceItem.formMode) source = 'demo-form';\n\nconst problems = [];\nif (!name) problems.push('Name is required.');\nif (!email) problems.push('Email is required.');\nelse if (!emailOk(email)) problems.push('Email is not valid.');\nif (!message) problems.push('Message is required.');\n\nif (problems.length) {\n  return { json: { ok: false, error: problems.join(' ') } };\n}\n\nreturn {\n  json: {\n    ok: true,\n    lead: { name, email, phone, source, message },\n  },\n};\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a7",
+      "name": "Input rejected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        560,
+        280
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "input-rejected",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "false",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a8",
+      "name": "Reject",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        860,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: $json.error, formSubmittedText: $json.error } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a3",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        860,
+        420
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "business-name",
+              "name": "businessName",
+              "value": "Northwind Studio",
+              "type": "string"
+            },
+            {
+              "id": "reply-tone",
+              "name": "replyTone",
+              "value": "Short, polite, and calm. No sales pitch.",
+              "type": "string"
+            },
+            {
+              "id": "signature",
+              "name": "signature",
+              "value": "Northwind Studio",
+              "type": "string"
+            },
+            {
+              "id": "owner-telegram-chat-id",
+              "name": "ownerTelegramChatId",
+              "value": "PASTE_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "spreadsheet-id",
+              "name": "spreadsheetId",
+              "value": "PASTE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "dedupe-window-hours",
+              "name": "dedupeWindowHours",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "reply-mode",
+              "name": "replyMode",
+              "value": "approve",
+              "type": "string"
+            },
+            {
+              "id": "approval-timeout-minutes",
+              "name": "approvalTimeoutMinutes",
+              "value": 60,
+              "type": "number"
+            },
+            {
+              "id": "summary-hour",
+              "name": "summaryHour",
+              "value": 9,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b1",
+      "name": "Read leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1120,
+        420
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b2",
+      "name": "Choose row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const config = $('Config').first().json;\nconst lead = config.lead;\nconst now = new Date();\nconst nowMs = now.getTime();\nconst hours = Number(config.dedupeWindowHours);\nconst windowMs = Number.isFinite(hours) && hours > 0 ? hours * 60 * 60 * 1000 : 0;\n\nfunction cell(value) {\n  return value === undefined || value === null ? '' : String(value);\n}\n\nlet match = null;\nfor (const row of $input.all().map((item) => item.json)) {\n  const email = cell(row.email).trim().toLowerCase();\n  if (!email || email !== lead.email) continue;\n  const rowNumber = Number(row.row_number);\n  if (!Number.isInteger(rowNumber) || rowNumber < 2) continue;\n  const at = Date.parse(cell(row.received_at));\n  if (Number.isNaN(at)) continue;\n  if (nowMs - at > windowMs) continue;\n  if (!match || at > match.at || (at === match.at && rowNumber > match.rowNumber)) {\n    match = { row, at, rowNumber };\n  }\n}\n\nif (match) {\n  const row = match.row;\n  return [{\n    json: {\n      action: 'update',\n      sendReply: false,\n      row_number: match.rowNumber,\n      received_at: cell(row.received_at),\n      name: lead.name,\n      email: lead.email,\n      phone: lead.phone,\n      source: lead.source,\n      message: lead.message,\n      ai_category: cell(row.ai_category),\n      ai_reason: cell(row.ai_reason),\n      reply_sent_at: cell(row.reply_sent_at),\n      owner_notified_at: cell(row.owner_notified_at),\n      status: cell(row.status),\n    },\n  }];\n}\n\nreturn [{\n  json: {\n    action: 'append',\n    sendReply: true,\n    received_at: now.toISOString(),\n    name: lead.name,\n    email: lead.email,\n    phone: lead.phone,\n    source: lead.source,\n    message: lead.message,\n    ai_category: '',\n    ai_reason: '',\n    reply_sent_at: '',\n    owner_notified_at: '',\n    status: 'received',\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b3",
+      "name": "Already within 24h?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1640,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "already-within-window",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "update",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b4",
+      "name": "Update row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2380,
+        260
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "name": "={{ $json.name }}",
+            "phone": "={{ $json.phone }}",
+            "source": "={{ $json.source }}",
+            "message": "={{ $json.message }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b5",
+      "name": "Append row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2380,
+        620
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "received_at": "={{ $json.received_at }}",
+            "name": "={{ $json.name }}",
+            "email": "={{ $json.email }}",
+            "phone": "={{ $json.phone }}",
+            "source": "={{ $json.source }}",
+            "message": "={{ $json.message }}",
+            "ai_category": "={{ $json.ai_category }}",
+            "ai_reason": "={{ $json.ai_reason }}",
+            "reply": "={{ $json.reply }}",
+            "reply_sent_at": "={{ $json.reply_sent_at }}",
+            "owner_notified_at": "={{ $json.owner_notified_at }}",
+            "status": "={{ $json.status }}",
+            "decided_at": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "received_at",
+              "displayName": "received_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "message",
+              "displayName": "message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_category",
+              "displayName": "ai_category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "ai_reason",
+              "displayName": "ai_reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reply",
+              "displayName": "reply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reply_sent_at",
+              "displayName": "reply_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "owner_notified_at",
+              "displayName": "owner_notified_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a9",
+      "name": "Accept",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2620,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, message: 'Thanks. We received your message.', formSubmittedText: 'Thanks. We received your message.' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b7",
+      "name": "Could not save",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2620,
+        760
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: 'Could not save the message.', formSubmittedText: 'Could not save the message. Please try again.' } }}",
+        "options": {
+          "responseCode": 500
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7aa",
+      "name": "Note on the gate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        300,
+        0
+      ],
+      "parameters": {
+        "width": 500,
+        "height": 260,
+        "content": "Website form is the API. Demo form asks for the same fields.\n\nCheck input trims text, lowercases the email, and stops bad input. Name, email, and message are required. The email check is the shape of the address, not a real inbox. company_website is a honeypot: if it is filled, the submission is rejected.\n\nReject returns 400 and stops. Nothing is written. Accept returns 200 only after the sheet write succeeds.\n\nKeep Demo form on form trigger 2.1. A newer form trigger cannot share Reject and Accept."
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7a4",
+      "name": "Note on settings",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        860,
+        700
+      ],
+      "parameters": {
+        "width": 500,
+        "height": 240,
+        "content": "Every business setting lives in Config. Do not hard-code a name, a tone, a chat id, a sheet id, or a time limit anywhere else.\n\nConfig runs only after the input passes. Its fields stay inside the workflow. The HTTP response does not include them.\n\nDemo defaults: replyMode is approve, dedupeWindowHours is 24, approvalTimeoutMinutes is 60, summaryHour is 9. Replace PASTE_SHEET_ID and PASTE_TELEGRAM_CHAT_ID before you turn this on."
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7b6",
+      "name": "Note on the sheet",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1380,
+        640
+      ],
+      "parameters": {
+        "width": 520,
+        "height": 280,
+        "content": "Read leads must keep Always Output Data on. An empty sheet still has to reach Choose row, or the first lead never gets a reply.\n\nChoose row updates the newest row with the same email inside dedupeWindowHours. It leaves received_at alone, so the 24 hours do not start over. A row older than that stays, and a new row is added. sendReply is false on an update. The mail step will read that later.\n\nThe tab is Leads. Row 1 is the header in templates/leads.csv. Keep received_at as plain text. Connect the demo Google account on the three Sheets nodes.\n\nAccept runs only after the sheet write. If the sheet cannot be read or written, Could not save returns 500. The caller does not see the internal error."
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7c1",
+      "name": "Draft reply",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        1900,
+        620
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "text",
+        "operation": "message",
+        "modelId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "models/gemini-3.5-flash"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ 'Name: ' + $json.name + '\\nEmail: ' + $json.email + '\\nPhone: ' + $json.phone + '\\nSource: ' + $json.source + '\\nMessage:\\n' + $json.message }}",
+              "role": "user"
+            }
+          ]
+        },
+        "simplify": true,
+        "jsonOutput": true,
+        "options": {
+          "systemMessage": "={{ 'You reply for ' + $('Config').first().json.businessName + '. Tone: ' + $('Config').first().json.replyTone + '. Sign the reply as ' + $('Config').first().json.signature + '. Return only a JSON object with keys category, reason, and reply. category is Hot, Warm, or Cold. Hot means they want to buy, book, or start soon. Warm means a real question. Cold means vague or only browsing. reason is one short line. reply is a short polite answer in the same language as the message. Do not invent prices, dates, or promises.' }}",
+          "temperature": 0.2,
+          "thinkingBudget": 0,
+          "maxOutputTokens": 500
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7c2",
+      "name": "Read draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2140,
+        620
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const lead = $('Choose row').first().json;\r\nconst config = $('Config').first().json;\r\n\r\nfunction cell(value) {\r\n  return value === undefined || value === null ? '' : String(value);\r\n}\r\n\r\nfunction fallbackReply() {\r\n  const name = cell(lead.name).trim() || 'there';\r\n  const business = cell(config.businessName).trim();\r\n  const signature = cell(config.signature).trim() || business;\r\n  return 'Hello ' + name + ',\\n\\nThank you for writing to ' + business + '. We have your message and will reply soon.\\n\\n' + signature;\r\n}\r\n\r\nfunction modelText(value) {\r\n  if (typeof value === 'string') return value;\r\n  if (!value || typeof value !== 'object') return '';\r\n  if (Array.isArray(value)) return value.map(modelText).filter(Boolean).join('\\n');\r\n  const parts = value.content && value.content.parts;\r\n  if (Array.isArray(parts)) {\r\n    return parts.map((part) => (part && typeof part.text === 'string' ? part.text : '')).filter(Boolean).join('\\n');\r\n  }\r\n  if (typeof value.text === 'string' && value.action === undefined) return value.text;\r\n  if (value.candidates) return modelText(value.candidates);\r\n  return '';\r\n}\r\n\r\nfunction parseDraft(text) {\r\n  const trimmed = cell(text).trim();\r\n  const fenced = trimmed.match(/^```(?:json)?\\s*([\\s\\S]*?)\\s*```$/i);\r\n  const body = fenced ? fenced[1] : trimmed;\r\n  const start = body.indexOf('{');\r\n  const end = body.lastIndexOf('}');\r\n  if (start < 0 || end <= start) return null;\r\n  let data;\r\n  try {\r\n    data = JSON.parse(body.slice(start, end + 1));\r\n  } catch (error) {\r\n    return null;\r\n  }\r\n  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;\r\n  if (typeof data.category !== 'string' || typeof data.reason !== 'string' || typeof data.reply !== 'string') return null;\r\n  const category = { hot: 'Hot', warm: 'Warm', cold: 'Cold' }[data.category.trim().toLowerCase()];\r\n  if (!category) return null;\r\n  const reason = data.reason.replace(/\\s+/g, ' ').trim();\r\n  const reply = data.reply.trim();\r\n  if (!reason || reason.length > 240) return null;\r\n  if (!reply || reply.length > 1500) return null;\r\n  return { category, reason, reply };\r\n}\r\n\r\nfunction result(category, reason, reply) {\r\n  return {\r\n    json: {\r\n      action: 'append',\r\n      sendReply: true,\r\n      received_at: cell(lead.received_at),\r\n      name: cell(lead.name),\r\n      email: cell(lead.email),\r\n      phone: cell(lead.phone),\r\n      source: cell(lead.source),\r\n      message: cell(lead.message),\r\n      ai_category: category,\r\n      ai_reason: reason,\r\n      reply_sent_at: '',\r\n      owner_notified_at: '',\r\n      status: 'received',\r\n      reply,\r\n    },\r\n  };\r\n}\r\n\r\ntry {\r\n  const draft = parseDraft(modelText($json));\r\n  if (!draft) return result('unknown', 'The model did not return a usable draft.', fallbackReply());\r\n  return result(draft.category, draft.reason, draft.reply);\r\n} catch (error) {\r\n  return result('unknown', 'The model did not return a usable draft.', fallbackReply());\r\n}\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7c3",
+      "name": "Note on the draft",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1900,
+        880
+      ],
+      "parameters": {
+        "width": 520,
+        "height": 240,
+        "content": "A new row asks Gemini for Hot, Warm, or Cold, one line of reason, and a short reply in the language of the message. Append row writes that reply into the reply column. A repeat inside the window does not overwrite it. The reply is not returned to the form.\n\nIf the model is missing, fails, or returns anything else, the category is unknown and a fixed English reply is used. The row is still saved.\n\nA repeat inside the window does not ask the model again. The old category stays. Connect the free Gemini account on Draft reply."
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d1",
+      "name": "Read the new row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2620,
+        900
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d2",
+      "name": "Pin the row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        900
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const lead = $('Read draft').first().json;\r\n\r\nfunction cell(value) {\r\n  return value === undefined || value === null ? '' : String(value);\r\n}\r\n\r\nlet rowNumber = 0;\r\nlet status = '';\r\nlet replySentAt = '';\r\nlet ownerNotifiedAt = '';\nlet decidedAt = '';\r\nfor (const item of $input.all()) {\r\n  const row = item.json;\r\n  const email = cell(row.email).trim().toLowerCase();\r\n  if (!email || email !== lead.email) continue;\r\n  if (cell(row.received_at) !== lead.received_at) continue;\r\n  const number = Number(row.row_number);\r\n  if (!Number.isInteger(number) || number < 2) continue;\r\n  if (number >= rowNumber) {\r\n    rowNumber = number;\r\n    status = cell(row.status);\r\n    replySentAt = cell(row.reply_sent_at);\r\n    ownerNotifiedAt = cell(row.owner_notified_at);\n    decidedAt = cell(row.decided_at);\r\n  }\r\n}\r\n\r\nif (!rowNumber) return [{ json: { ok: false } }];\r\n\r\nreturn [{\r\n  json: {\r\n    ok: true,\r\n    row_number: rowNumber,\r\n    received_at: lead.received_at,\r\n    name: lead.name,\r\n    email: lead.email,\r\n    message: lead.message,\r\n    ai_category: lead.ai_category,\r\n    reply: lead.reply,\r\n    status,\r\n    reply_sent_at: replySentAt,\r\n    owner_notified_at: ownerNotifiedAt,\n    decided_at: decidedAt,\r\n  },\r\n}];\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d3",
+      "name": "Row saved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3100,
+        900
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7c2a9e14",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d4",
+      "name": "Prepare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3340,
+        820
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const config = $('Config').first().json;\r\nconst pin = $json;\r\n\r\nfunction safe(value, max) {\r\n  const text = String(value === undefined || value === null ? '' : value).replace(/[_*\\[\\]()]/g, ' ').trim();\r\n  if (text.length <= max) return text;\r\n  return text.slice(0, max - 3).trimEnd() + '...';\r\n}\r\n\r\nfunction oneLine(value, max) {\r\n  return safe(String(value === undefined || value === null ? '' : value).replace(/\\s+/g, ' '), max);\r\n}\r\n\r\nconst mode = String(config.replyMode === undefined || config.replyMode === null ? '' : config.replyMode).trim();\r\nconst chat = String(config.ownerTelegramChatId === undefined || config.ownerTelegramChatId === null ? '' : config.ownerTelegramChatId).trim();\r\nconst sent = String(pin.reply_sent_at || '').trim();\r\nconst sheetId = String(config.spreadsheetId === undefined || config.spreadsheetId === null ? '' : config.spreadsheetId).trim();\r\nconst link = !sheetId || sheetId === 'PASTE_SHEET_ID' ? '' : 'https://docs.google.com/spreadsheets/d/' + sheetId + '/edit';\r\nconst lines = [];\r\nif (pin.ai_category === 'Hot') lines.push('HOT');\r\nlines.push('Name: ' + oneLine(pin.name, 80));\r\nlines.push('Category: ' + oneLine(pin.ai_category, 40));\r\nlines.push('Message: ' + oneLine(pin.message, 160));\r\nlines.push('');\r\nlines.push(safe(pin.reply, 900));\r\nif (link) {\r\n  lines.push('');\r\n  lines.push(link);\r\n}\r\n\r\nlet action = 'wait';\r\nlet ask = true;\r\nlet status = pin.status || 'received';\r\nlet replySentAt = '';\r\nlet ownerNotifiedAt = '';\r\nlet decidedAt = '';\r\nif (sent) {\r\n  action = 'skip';\r\n  ask = false;\r\n  status = pin.status || 'replied';\r\n  replySentAt = sent;\r\n  ownerNotifiedAt = String(pin.owner_notified_at || '');\n  decidedAt = String(pin.decided_at || '');\r\n} else if (!String(pin.reply || '').trim()) {\r\n  action = 'skip';\r\n  ask = false;\r\n  status = 'awaiting_approval';\r\n} else if (mode === 'auto') {\r\n  action = 'send';\r\n  ask = false;\r\n  status = 'replied';\r\n} else if (!chat || chat === 'PASTE_TELEGRAM_CHAT_ID') {\r\n  action = 'skip';\r\n  ask = false;\r\n  status = 'awaiting_approval';\r\n}\r\n\r\nreturn {\r\n  json: {\r\n    action,\r\n    ask,\r\n    status,\r\n    reply_sent_at: replySentAt,\r\n    owner_notified_at: ownerNotifiedAt,\r\n    decided_at: decidedAt,\r\n    row_number: pin.row_number,\r\n    text: lines.join('\\n'),\r\n  },\r\n};\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d5",
+      "name": "Ask the owner first?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3580,
+        820
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7c2a9e14",
+              "leftValue": "={{ $json.ask }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d6",
+      "name": "Ask the owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3820,
+        700
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "message",
+        "operation": "sendAndWait",
+        "chatId": "={{ $('Config').first().json.ownerTelegramChatId }}",
+        "message": "={{ $('Prepare').first().json.text }}",
+        "responseType": "approval",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Send",
+            "disapproveLabel": "Don't send"
+          }
+        },
+        "options": {
+          "appendAttribution": false,
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": "={{ $('Config').first().json.approvalTimeoutMinutes }}",
+              "resumeUnit": "minutes"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d7",
+      "name": "Read the answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4060,
+        620
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const pin = $('Pin the row').first().json;\nconst approved = $json && $json.data ? $json.data.approved : undefined;\nconst sent = String(pin.reply_sent_at || '').trim();\nconst now = new Date().toISOString();\n\nif (sent) {\n  return {\n    json: {\n      action: 'skip',\n      status: pin.status || 'replied',\n      reply_sent_at: sent,\n      owner_notified_at: String(pin.owner_notified_at || ''),\n      decided_at: String(pin.decided_at || ''),\n      row_number: pin.row_number,\n    },\n  };\n}\n\nif (approved === true) {\n  return {\n    json: {\n      action: 'send',\n      status: 'replied',\n      reply_sent_at: '',\n      owner_notified_at: now,\n      decided_at: '',\n      row_number: pin.row_number,\n    },\n  };\n}\n\nif (approved === false) {\n  return {\n    json: {\n      action: 'skip',\n      status: 'not_sent',\n      reply_sent_at: '',\n      owner_notified_at: now,\n      decided_at: now,\n      row_number: pin.row_number,\n    },\n  };\n}\n\nreturn {\n  json: {\n    action: 'skip',\n    status: 'awaiting_approval',\n    reply_sent_at: '',\n    owner_notified_at: now,\n    decided_at: '',\n    row_number: pin.row_number,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d8",
+      "name": "Could not ask",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4060,
+        860
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const pin = $('Pin the row').first().json;\nreturn {\n  json: {\n    row_number: pin.row_number,\n    status: 'awaiting_approval',\n    reply_sent_at: '',\n    owner_notified_at: '',\n    decided_at: '',\n  },\n};\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7d9",
+      "name": "Send it?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        4300,
+        820
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "send-it",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "send",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e1",
+      "name": "Send the reply",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        4540,
+        700
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $('Pin the row').first().json.email }}",
+        "subject": "={{ 'Your note to ' + $('Config').first().json.businessName }}",
+        "emailType": "text",
+        "message": "={{ $('Pin the row').first().json.reply }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e2",
+      "name": "Mark sent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4780,
+        620
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const pin = $('Pin the row').first().json;\nconst now = new Date().toISOString();\nlet notified = '';\ntry {\n  const answer = $('Read the answer').first();\n  if (answer && answer.json && answer.json.owner_notified_at) notified = String(answer.json.owner_notified_at);\n} catch (error) {\n  notified = '';\n}\nreturn {\n  json: {\n    row_number: pin.row_number,\n    status: 'replied',\n    reply_sent_at: now,\n    owner_notified_at: notified,\n    decided_at: now,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e3",
+      "name": "Mark failed",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4780,
+        860
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const pin = $('Pin the row').first().json;\nconst now = new Date().toISOString();\nreturn {\n  json: {\n    row_number: pin.row_number,\n    status: 'reply_failed',\n    reply_sent_at: '',\n    owner_notified_at: '',\n    decided_at: now,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e4",
+      "name": "Tell the owner",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        5020,
+        500
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Config').first().json.ownerTelegramChatId }}",
+        "text": "={{ ($('Pin the row').first().json.ai_category === 'Hot' ? 'HOT. ' : '') + 'Sent to ' + $('Pin the row').first().json.name + '.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e5",
+      "name": "Record the outcome",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        5260,
+        820
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "={{ $json.status }}",
+            "reply_sent_at": "={{ $json.reply_sent_at }}",
+            "owner_notified_at": "={{ $json.owner_notified_at }}",
+            "decided_at": "={{ $json.decided_at }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reply_sent_at",
+              "displayName": "reply_sent_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "owner_notified_at",
+              "displayName": "owner_notified_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e6",
+      "name": "Note on approval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3340,
+        1080
+      ],
+      "parameters": {
+        "width": 560,
+        "height": 280,
+        "content": "The form gets its 200 as soon as the row is saved. Approval happens after that.\n\napprove waits for Send or Don't send. Only Send uses Gmail. No answer before approvalTimeoutMinutes leaves the row at awaiting_approval and sends nothing. A reply_sent_at that is already filled blocks a second send.\n\nauto sends immediately. Any other mode waits.\n\nThe Telegram buttons open an https address. On this machine that address comes from a Cloudflare quick tunnel and WEBHOOK_URL. A saved reply is not replaced.\n\nConnect the demo Gmail account on Send the reply, and the bot on Ask the owner and Tell the owner. Replace PASTE_TELEGRAM_CHAT_ID first.\n\nIf Gmail does not accept the send, the row is marked reply_failed first. Report the failure then raises that, so the error workflow can tell the developer. The caller already has the 200.\n\nIf the wait ends with no answer, the row stays at awaiting_approval. The draft is still in reply. You can copy it and send it by hand. No second approval system.\n\nAccept sits above Read the new row on the canvas so the 200 is sent before the Telegram wait (n8n v1 unshifts lower nodes first)."
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e7",
+      "name": "Report the failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5020,
+        1040
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const pin = $('Pin the row').first().json;\r\nconst name = String(pin.name === undefined || pin.name === null ? '' : pin.name).replace(/\\s+/g, ' ').trim().slice(0, 80);\r\nthrow new Error('Gmail did not accept the send for ' + (name || 'the lead') + '.');\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e8",
+      "name": "Daily check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        620,
+        80
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7e9",
+      "name": "Mark the day",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        860,
+        80
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "door",
+              "name": "door",
+              "value": "daily",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f1",
+      "name": "Choose the door",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        420
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const door = $json.door === 'daily' ? 'daily' : 'lead';\r\nreturn { json: { ...$json, door } };\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f2",
+      "name": "Daily door?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "daily-door",
+              "leftValue": "={{ $json.door }}",
+              "rightValue": "daily",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f3",
+      "name": "At the hour?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1360,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const config = $('Config').first().json;\r\nconst hour = Number(config.summaryHour);\r\nconst nowHour = new Date().getHours();\r\nconst due = Number.isInteger(hour) && hour >= 0 && hour <= 23 && nowHour === hour;\r\nreturn { json: { due } };\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f4",
+      "name": "Due?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "due",
+              "leftValue": "={{ $json.due }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f5",
+      "name": "Read the day",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1840,
+        80
+      ],
+      "alwaysOutputData": true,
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.spreadsheetId }}"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f6",
+      "name": "Count the day",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        80
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "const config = $('Config').first().json;\nconst nowMs = Date.now();\nconst dayMs = 24 * 60 * 60 * 1000;\n\nfunction cell(value) {\n  return value === undefined || value === null ? '' : String(value);\n}\n\nfunction withinDay(value) {\n  const at = Date.parse(cell(value));\n  return !Number.isNaN(at) && nowMs - at <= dayMs && nowMs - at >= 0;\n}\n\nlet fresh = 0;\nlet hot = 0;\nlet warm = 0;\nlet cold = 0;\nlet unknown = 0;\nlet sent = 0;\nlet held = 0;\nlet failed = 0;\nlet awaiting = 0;\n\nfor (const item of $input.all()) {\n  const row = item.json || {};\n  const email = cell(row.email).trim();\n  if (!email) continue;\n  const status = cell(row.status).trim();\n  if (status === 'awaiting_approval') awaiting += 1;\n  if (withinDay(row.received_at)) {\n    fresh += 1;\n    const category = cell(row.ai_category).trim().toLowerCase();\n    if (category === 'hot') hot += 1;\n    else if (category === 'warm') warm += 1;\n    else if (category === 'cold') cold += 1;\n    else unknown += 1;\n  }\n  if (status === 'replied' && withinDay(row.reply_sent_at || row.decided_at)) sent += 1;\n  else if (status === 'not_sent' && withinDay(row.decided_at || row.owner_notified_at)) held += 1;\n  else if (status === 'reply_failed' && withinDay(row.decided_at || row.owner_notified_at)) failed += 1;\n}\n\nconst chat = cell(config.ownerTelegramChatId).trim();\nconst name = cell(config.businessName).replace(/\\s+/g, ' ').trim() || 'Studio';\nreturn [{\n  json: {\n    ask: Boolean(chat) && chat !== 'PASTE_TELEGRAM_CHAT_ID',\n    text: [\n      name,\n      'Last 24 hours',\n      'New: ' + fresh,\n      'Hot: ' + hot + '  Warm: ' + warm + '  Cold: ' + cold + '  Unknown: ' + unknown,\n      'Sent: ' + sent,\n      'Not sent: ' + held,\n      'Failed: ' + failed,\n      'Awaiting approval now: ' + awaiting,\n    ].join('\\n'),\n  },\n}];\n"
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f7",
+      "name": "Send the count?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2320,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "send-count",
+              "leftValue": "={{ $json.ask }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f8",
+      "name": "Tell the count",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2560,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Config').first().json.ownerTelegramChatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "7c2a9e14-5b31-4d08-9f6a-2e8c1b04d7f9",
+      "name": "Note on the day",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        280
+      ],
+      "parameters": {
+        "width": 520,
+        "height": 300,
+        "content": "The clock wakes this branch at the start of every hour. The message is sent only when that hour equals summaryHour on this machine.\n\nThe count covers the last 24 hours. New is any row whose received_at is inside that window, with Hot / Warm / Cold / Unknown. Sent uses reply_sent_at. Not sent and Failed use decided_at. Awaiting approval now is the open total, including timeouts.\n\nIf approval times out, the draft stays in reply. You can copy it and send it by hand. A chat id that is still PASTE_TELEGRAM_CHAT_ID sends nothing. Connect the bot on Tell the count."
+      }
+    }
+  ],
+  "connections": {
+    "Demo form": {
+      "main": [
+        [
+          {
+            "node": "Check input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Website form": {
+      "main": [
+        [
+          {
+            "node": "Check input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check input": {
+      "main": [
+        [
+          {
+            "node": "Input rejected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input rejected?": {
+      "main": [
+        [
+          {
+            "node": "Reject",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Choose the door",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read leads": {
+      "main": [
+        [
+          {
+            "node": "Choose row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Could not save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose row": {
+      "main": [
+        [
+          {
+            "node": "Already within 24h?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already within 24h?": {
+      "main": [
+        [
+          {
+            "node": "Update row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Draft reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update row": {
+      "main": [
+        [
+          {
+            "node": "Accept",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Could not save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row": {
+      "main": [
+        [
+          {
+            "node": "Accept",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read the new row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Could not save",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft reply": {
+      "main": [
+        [
+          {
+            "node": "Read draft",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read draft": {
+      "main": [
+        [
+          {
+            "node": "Append row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the new row": {
+      "main": [
+        [
+          {
+            "node": "Pin the row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Pin the row": {
+      "main": [
+        [
+          {
+            "node": "Row saved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row saved?": {
+      "main": [
+        [
+          {
+            "node": "Prepare",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Prepare": {
+      "main": [
+        [
+          {
+            "node": "Ask the owner first?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the owner first?": {
+      "main": [
+        [
+          {
+            "node": "Ask the owner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask the owner": {
+      "main": [
+        [
+          {
+            "node": "Read the answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Could not ask",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the answer": {
+      "main": [
+        [
+          {
+            "node": "Send it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Could not ask": {
+      "main": [
+        [
+          {
+            "node": "Record the outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send it?": {
+      "main": [
+        [
+          {
+            "node": "Send the reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record the outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send the reply": {
+      "main": [
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark sent": {
+      "main": [
+        [
+          {
+            "node": "Record the outcome",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Tell the owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark failed": {
+      "main": [
+        [
+          {
+            "node": "Record the outcome",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Report the failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily check": {
+      "main": [
+        [
+          {
+            "node": "Mark the day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark the day": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose the door": {
+      "main": [
+        [
+          {
+            "node": "Daily door?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily door?": {
+      "main": [
+        [
+          {
+            "node": "At the hour?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "At the hour?": {
+      "main": [
+        [
+          {
+            "node": "Due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Due?": {
+      "main": [
+        [
+          {
+            "node": "Read the day",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Read the day": {
+      "main": [
+        [
+          {
+            "node": "Count the day",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Count the day": {
+      "main": [
+        [
+          {
+            "node": "Send the count?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send the count?": {
+      "main": [
+        [
+          {
+            "node": "Tell the count",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "pinData": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
